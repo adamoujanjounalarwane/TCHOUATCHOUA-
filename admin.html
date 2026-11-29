@@ -71,6 +71,7 @@ const LOGO = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fcfa = n => new Intl.NumberFormat('fr-FR').format(n || 0) + ' FCFA';
+const PAIE = {livraison: 'À la livraison', mobile_money: 'Mobile Money'};
 const LBL = {en_attente: 'En attente', payee: 'Payée', livree: 'Livrée', annulee: 'Annulée', demande: 'À traiter', paye: 'Payé', refuse: 'Refusé'};
 let ONGLET = 'cmd';
 let SESS = null;
@@ -180,7 +181,7 @@ async function vueCommandes() {
   let cm, pr, mb, lg;
   try {
     [cm, pr, mb] = await Promise.all([
-      api('/rest/v1/commandes?select=id,membre_id,vendeur_direct_id,statut,total,cree_le&order=cree_le.desc&limit=30', { token: T }),
+      api('/rest/v1/commandes?select=id,membre_id,vendeur_direct_id,statut,total,cree_le,telephone,adresse,paiement&order=cree_le.desc&limit=30', { token: T }),
       api('/rest/v1/produits?select=id,nom,prix,actif&order=nom', { token: T }),
       api('/rest/v1/membres?select=id,nom,code_parrain', { token: T })
     ]);
@@ -198,6 +199,7 @@ async function vueCommandes() {
     return '<div class="card"><div class="row"><b>#' + c.id.slice(0, 6).toUpperCase() + '</b><span class="badge s-' + c.statut + '">' + LBL[c.statut] + '</span></div>' +
       '<p>' + (lignes || '—') + '</p><p class="mu">Total : ' + fcfa(c.total) + ' · ' + new Date(c.cree_le).toLocaleDateString('fr-FR') + '</p>' +
       '<p class="mu">Acheteur : ' + qui(c.membre_id) + '<br>Vendeur direct : ' + qui(c.vendeur_direct_id) + '</p>' +
+      ((c.telephone || c.adresse || c.paiement) ? '<p class="mu">Tél : ' + esc(c.telephone || '—') + '<br>Adresse : ' + esc(c.adresse || '—') + '<br>Paiement : ' + esc(PAIE[c.paiement] || '—') + '</p>' : '') +
       (bt.length ? '<div class="dual">' + bt.map(x => '<button class="' + x[2] + '" data-act="st" data-id="' + c.id + '" data-s="' + x[0] + '">' + x[1] + '</button>').join('') + '</div>' : '') + '</div>';
   }).join('');
   v.innerHTML = '<div id="m" role="alert"></div>' +

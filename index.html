@@ -54,6 +54,12 @@ html,body{overflow-x:hidden}
 .bl{flex:none;padding:0 8px}
 .nom{font-size:17px}
 .card{overflow-wrap:anywhere}
+.badge{padding:2px 10px;border-radius:8px;font:600 12px Inter,system-ui,-apple-system,sans-serif;white-space:nowrap;background:#EAF2EE;color:#0F4D3A}
+.s-en_attente{background:#FFF3D6;color:#6B4A00}.s-payee{background:#E3EEF9;color:#0B3A66}.s-livree{background:#E3F2EA;color:#0A3528}.s-annulee{background:#FBE9E7;color:#8A1C10}
+.qte{display:flex;align-items:center;gap:8px;flex:none}
+.qte button{min-height:44px;min-width:44px;background:#fff;border:1px solid var(--bd);color:var(--tx);padding:0;font-size:20px}
+.qte span{min-width:20px;text-align:center;font-weight:700}
+#tabs button{padding:0 4px;font-size:13px}
 </style>
 </head>
 <body>
@@ -82,6 +88,12 @@ const REF = (new URLSearchParams(location.search).get('ref') || '').toUpperCase(
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fcfa = n => new Intl.NumberFormat('fr-FR').format(n || 0) + ' FCFA';
 const STATUT = {en_attente: 'En attente', validee: 'Validée', annulee: 'Annulée'};
+const STCMD = {en_attente: 'En attente', payee: 'Payée', livree: 'Livrée', annulee: 'Annulée'};
+let CART = {};
+let ONGLET = 'esp';
+try { CART = JSON.parse(localStorage.getItem('tch_cart') || '{}') || {}; } catch (_) { CART = {}; }
+function saveCart() { try { localStorage.setItem('tch_cart', JSON.stringify(CART)); } catch (_) {} }
+const nbPanier = () => Object.values(CART).reduce((t, q) => t + q, 0);
 
 /* ---------- Accès à Supabase (sans bibliothèque externe) ---------- */
 async function api(path, o) {
@@ -98,7 +110,7 @@ async function api(path, o) {
   try { data = txt ? JSON.parse(txt) : null; } catch (_) { data = txt; }
   if (!r.ok) {
     const x = new Error((data && (data.msg || data.error_description || data.message || data.error)) || ('Erreur ' + r.status));
-    x.status = r.status; throw x;
+    x.status = r.status; x.code = data && data.code; throw x;
   }
   return data;
 }
@@ -119,6 +131,7 @@ async function getSession() {
 function trad(e) {
   if (e && e.network) return 'Connexion impossible. Vérifiez votre connexion internet puis réessayez.';
   const m = (e && e.message) || '';
+  if (e && e.code === 'P0001') return m;
   if (/already registered|already exists/i.test(m)) return 'Cette adresse e-mail a déjà un compte.';
   if (/invalid login/i.test(m)) return 'E-mail ou mot de passe incorrect.';
   if (/password should/i.test(m)) return 'Le mot de passe doit contenir au moins 6 caractères.';
@@ -187,12 +200,32 @@ async function inscrire() {
   } catch (e) { go.disabled = false; msg(trad(e), 'err'); }
 }
 
-function quitter() { saveS(null); authView('in'); }
+function quitter() { saveS(null); CART = {}; saveCart(); ONGLET = 'esp'; authView('in'); }
 
-async function dash(s) {
-  const T = s.access_token;
-  $('#app').innerHTML = enTete('<button class="bl" id="out" style="margin-left:auto">Quitter</button>') + '<main><p class="mu">Chargement…</p></main>';
+function erreurCarte(e) {
+  return '<div class="card"><h2>Chargement impossible</h2><p class="mu">' + esc(trad(e)) + '</p></div>';
+}
+function majPanier() {
+  const b = document.querySelector('#tabs button[data-t="cart"]');
+  if (b) b.textContent = 'Panier' + (nbPanier() ? ' (' + nbPanier() + ')' : '');
+}
+function appShell(s) {
+  const T = [['esp', 'Espace'], ['shop', 'Boutique'], ['cart', 'Panier' + (nbPanier() ? ' (' + nbPanier() + ')' : '')], ['cmd', 'Commandes']];
+  $('#app').innerHTML = enTete('<button class="bl" id="out">Quitter</button>') +
+    '<nav class="tabs" id="tabs" style="padding:12px 16px 0">' + T.map(t => '<button data-t="' + t[0] + '" class="' + (t[0] === ONGLET ? 'on' : '') + '">' + t[1] + '</button>').join('') + '</nav>' +
+    '<main><p class="mu">Chargement…</p></main>';
   $('#out').onclick = quitter;
+  $('#tabs').onclick = e => { const b = e.target.closest('button[data-t]'); if (!b) return; ONGLET = b.dataset.t; dash(s); };
+  if (ONGLET === 'shop') return vueBoutique(s);
+  if (ONGLET === 'cart') return vuePanier(s);
+  if (ONGLET === 'cmd') return vueCommandes(s);
+  return vueEspace(s);
+}
+async function dash(s) { await appShell(s); }
+
+async function vueEspace(s) {
+  const T = s.access_token;
+  $('main').innerHTML = '<p class="mu">Chargement…</p>';
   let m, c, r, n;
   try {
     [m, c, r, n] = await Promise.all([
@@ -243,9 +276,123 @@ async function dash(s) {
     try {
       await api('/rest/v1/retraits', { method: 'POST', token: T, headers: { Prefer: 'return=minimal' }, body: { membre_id: s.uid, montant, methode: $('#rt').value } });
     } catch (err) { $('#rb').disabled = false; return msg(trad(err), 'err'); }
-    await dash(s);
+    await vueEspace(s);
     msg('Demande de retrait envoyée.', 'ok');
   };
+}
+
+/* ---------- Boutique ---------- */
+async function vueBoutique(s) {
+  const T = s.access_token, v = $('main');
+  let pr, pl;
+  try {
+    [pr, pl] = await Promise.all([
+      api('/rest/v1/produits?select=id,nom,type,prix&actif=eq.true&order=nom', { token: T }),
+      api('/rest/v1/plan_commissions?select=type_produit,taux&niveau=eq.0', { token: T })
+    ]);
+  } catch (e) { if (e.status === 401) return quitter(); v.innerHTML = erreurCarte(e); return; }
+  const taux = {}; (pl || []).forEach(x => { taux[x.type_produit] = Number(x.taux); });
+  const cartes = (pr || []).map(p => {
+    const gain = Math.floor(p.prix * (taux[p.type] || 0) / 100);
+    const q = CART[p.id] || 0;
+    return '<div class="card"><div class="row"><b>' + esc(p.nom) + '</b><span class="badge">' + (p.type === 'digital' ? 'Digital' : 'Physique') + '</span></div>' +
+      '<p style="font-weight:700;font-size:18px;margin:6px 0 2px">' + fcfa(p.prix) + '</p>' +
+      (gain ? '<p class="mu">Vous gagnez ' + fcfa(gain) + ' sur cet achat</p>' : '') +
+      '<button class="bp" data-add="' + p.id + '">' + (q ? 'Ajouter encore (' + q + ' dans le panier)' : 'Ajouter au panier') + '</button></div>';
+  }).join('');
+  v.innerHTML = '<div id="m" role="alert"></div>' + (cartes || '<div class="card"><p class="mu">Aucun produit disponible pour l’instant.</p></div>');
+  v.onclick = e => {
+    const b = e.target.closest('button[data-add]'); if (!b) return;
+    const id = b.dataset.add;
+    CART[id] = Math.min((CART[id] || 0) + 1, 50); saveCart(); majPanier();
+    b.textContent = 'Ajouter encore (' + CART[id] + ' dans le panier)';
+    msg('Ajouté au panier.', 'ok');
+  };
+}
+
+/* ---------- Panier ---------- */
+async function vuePanier(s) {
+  const T = s.access_token, v = $('main');
+  const ids = Object.keys(CART).filter(i => /^[0-9a-f-]{36}$/i.test(i));
+  if (!ids.length) {
+    v.innerHTML = '<div class="card"><h2>Votre panier est vide</h2><p class="mu">Ajoutez des produits depuis la boutique.</p><button class="bp" id="go-shop">Voir la boutique</button></div>';
+    $('#go-shop').onclick = () => { ONGLET = 'shop'; dash(s); };
+    return;
+  }
+  let pr, mb, pl;
+  try {
+    [pr, mb, pl] = await Promise.all([
+      api('/rest/v1/produits?select=id,nom,type,prix&actif=eq.true&id=in.(' + ids.join(',') + ')', { token: T }),
+      api('/rest/v1/membres?select=telephone&id=eq.' + s.uid, { token: T, headers: { Accept: 'application/vnd.pgrst.object+json' } }),
+      api('/rest/v1/plan_commissions?select=type_produit,taux&niveau=eq.0', { token: T })
+    ]);
+  } catch (e) { if (e.status === 401) return quitter(); v.innerHTML = erreurCarte(e); return; }
+  const dispo = {}; pr.forEach(p => { dispo[p.id] = p; });
+  let retires = 0;
+  Object.keys(CART).forEach(i => { if (!dispo[i]) { delete CART[i]; retires++; } });
+  saveCart(); majPanier();
+  if (!pr.length) return vuePanier(s);
+  const taux = {}; (pl || []).forEach(x => { taux[x.type_produit] = Number(x.taux); });
+  let total = 0, gain = 0;
+  const lignes = pr.map(p => {
+    const q = CART[p.id]; total += p.prix * q; gain += Math.floor(p.prix * q * (taux[p.type] || 0) / 100);
+    return '<div class="row" style="padding:10px 0;border-bottom:1px solid var(--bd)"><div style="min-width:0"><b>' + esc(p.nom) + '</b><p class="mu">' + fcfa(p.prix) + ' × ' + q + ' = ' + fcfa(p.prix * q) + '</p></div>' +
+      '<div class="qte"><button data-q="-" data-id="' + p.id + '" aria-label="Retirer un">−</button><span>' + q + '</span><button data-q="+" data-id="' + p.id + '" aria-label="Ajouter un">+</button></div></div>';
+  }).join('');
+  const aPhysique = pr.some(p => p.type === 'physique');
+  v.innerHTML = '<div id="m" role="alert"></div>' + (retires ? '<div class="msg err">Un produit n’est plus disponible et a été retiré de votre panier.</div>' : '') +
+    '<div class="card"><h2>Mon panier</h2>' + lignes +
+    '<div class="row" style="padding-top:12px"><b style="color:var(--tx)">Total</b><b style="font-size:18px">' + fcfa(total) + '</b></div>' +
+    (gain ? '<p class="mu" style="margin-top:6px">Vous gagnez ' + fcfa(gain) + ' sur cette commande (validés 7 jours après la livraison).</p>' : '') + '</div>' +
+    '<div class="card"><h2>Livraison et paiement</h2><form id="cf" novalidate>' +
+    '<label for="ct">Téléphone</label><input id="ct" type="tel" autocomplete="tel" value="' + esc((mb && mb.telephone) || '') + '">' +
+    '<label for="ca">Adresse de livraison' + (aPhysique ? '' : ' (facultative)') + '</label><input id="ca" autocomplete="street-address" placeholder="Quartier, ville">' +
+    '<label for="cp">Paiement</label><select id="cp"><option value="livraison">À la livraison</option><option value="mobile_money">Mobile Money (confirmé avec notre équipe)</option></select>' +
+    '<div id="m2" role="alert" style="margin-top:12px"></div><button class="bp" id="cb">Passer la commande</button></form></div>';
+  v.onclick = e => {
+    const b = e.target.closest('button[data-q]'); if (!b) return;
+    const id = b.dataset.id;
+    CART[id] = (CART[id] || 0) + (b.dataset.q === '+' ? 1 : -1);
+    if (CART[id] < 1) delete CART[id];
+    if (CART[id] > 50) CART[id] = 50;
+    saveCart(); majPanier(); vuePanier(s);
+  };
+  v.onsubmit = async e => {
+    e.preventDefault();
+    const m2 = $('#m2'); m2.innerHTML = '';
+    const body = { p_produits: pr.map(p => ({ id: p.id, q: CART[p.id] })), p_telephone: $('#ct').value.trim(), p_adresse: $('#ca').value.trim(), p_paiement: $('#cp').value };
+    if (!body.p_telephone) { m2.innerHTML = '<div class="msg err">Indiquez votre numéro de téléphone.</div>'; return; }
+    if (aPhysique && !body.p_adresse) { m2.innerHTML = '<div class="msg err">Indiquez votre adresse de livraison.</div>'; return; }
+    $('#cb').disabled = true;
+    try {
+      await api('/rest/v1/rpc/passer_commande', { method: 'POST', token: T, body });
+    } catch (err) { $('#cb').disabled = false; m2.innerHTML = '<div class="msg err">' + esc(trad(err)) + '</div>'; return; }
+    CART = {}; saveCart(); ONGLET = 'cmd';
+    await dash(s);
+    msg('Commande envoyée ! Notre équipe vous contacte pour la livraison et le paiement.', 'ok');
+  };
+}
+
+/* ---------- Mes commandes ---------- */
+async function vueCommandes(s) {
+  const T = s.access_token, v = $('main');
+  let cm, lg = [], pr = [];
+  try {
+    cm = await api('/rest/v1/commandes?select=id,statut,total,cree_le&membre_id=eq.' + s.uid + '&order=cree_le.desc&limit=20', { token: T });
+    if (cm.length) {
+      [lg, pr] = await Promise.all([
+        api('/rest/v1/lignes_commande?select=commande_id,produit_id,quantite&commande_id=in.(' + cm.map(c => c.id).join(',') + ')', { token: T }),
+        api('/rest/v1/produits?select=id,nom', { token: T })
+      ]);
+    }
+  } catch (e) { if (e.status === 401) return quitter(); v.innerHTML = erreurCarte(e); return; }
+  const P = {}; pr.forEach(p => { P[p.id] = p; });
+  const cartes = cm.map(c => {
+    const l = lg.filter(x => x.commande_id === c.id).map(x => x.quantite + ' × ' + esc((P[x.produit_id] || {}).nom || 'Produit')).join(', ');
+    return '<div class="card"><div class="row"><b>#' + c.id.slice(0, 6).toUpperCase() + '</b><span class="badge s-' + c.statut + '">' + STCMD[c.statut] + '</span></div>' +
+      '<p>' + (l || '—') + '</p><p class="mu">' + fcfa(c.total) + ' · ' + new Date(c.cree_le).toLocaleDateString('fr-FR') + '</p></div>';
+  }).join('');
+  v.innerHTML = '<div id="m" role="alert"></div>' + (cartes || '<div class="card"><h2>Aucune commande</h2><p class="mu">Vos commandes apparaîtront ici après votre premier achat.</p></div>');
 }
 
 async function route() {
