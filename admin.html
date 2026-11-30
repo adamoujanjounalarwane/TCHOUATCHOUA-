@@ -288,7 +288,7 @@ async function vueRetraits() {
   let rt, mb;
   try {
     [rt, mb] = await Promise.all([
-      api('/rest/v1/retraits?select=id,membre_id,montant,methode,statut,cree_le&order=cree_le.desc&limit=40', { token: T }),
+      api('/rest/v1/retraits?select=id,membre_id,montant,methode,numero,statut,cree_le&order=cree_le.desc&limit=40', { token: T }),
       api('/rest/v1/membres?select=id,nom,code_parrain,telephone', { token: T })
     ]);
   } catch (e) { return erreurVue(e); }
@@ -297,7 +297,8 @@ async function vueRetraits() {
     const m = M[r.membre_id] || {};
     return '<div class="card"><div class="row"><b>' + fcfa(r.montant) + '</b><span class="badge s-' + r.statut + '">' + LBL[r.statut] + '</span></div>' +
       '<p>' + esc(m.nom || 'Membre') + ' (' + esc(m.code_parrain || '—') + ')</p>' +
-      '<p class="mu">Téléphone : ' + esc(m.telephone || 'non renseigné') + ' · ' + esc(r.methode) + ' · ' + new Date(r.cree_le).toLocaleDateString('fr-FR') + '</p>' +
+      '<p style="font-weight:700">Numéro à créditer : ' + esc(r.numero || m.telephone || 'non renseigné') + '</p>' +
+      '<p class="mu">' + esc(r.methode) + ' · ' + new Date(r.cree_le).toLocaleDateString('fr-FR') + '</p>' +
       (r.statut === 'demande' ? '<div class="dual"><button class="bg" data-act="rt" data-id="' + r.id + '" data-s="paye">Marquer payé</button><button class="bd" data-act="rt" data-id="' + r.id + '" data-s="refuse">Refuser</button></div>' : '') + '</div>';
   }).join('');
   v.innerHTML = '<div id="m" role="alert"></div><h2 style="margin:0 2px">Demandes de retrait</h2>' +

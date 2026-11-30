@@ -229,7 +229,7 @@ async function vueEspace(s) {
   let m, c, r, n;
   try {
     [m, c, r, n] = await Promise.all([
-      api('/rest/v1/membres?select=nom,code_parrain&id=eq.' + s.uid, { token: T, headers: { Accept: 'application/vnd.pgrst.object+json' } }),
+      api('/rest/v1/membres?select=nom,code_parrain,telephone&id=eq.' + s.uid, { token: T, headers: { Accept: 'application/vnd.pgrst.object+json' } }),
       api('/rest/v1/commissions?select=niveau,montant,statut,cree_le&order=cree_le.desc&membre_id=eq.' + s.uid, { token: T }),
       api('/rest/v1/retraits?select=montant,statut&membre_id=eq.' + s.uid, { token: T }),
       api('/rest/v1/rpc/mon_reseau', { method: 'POST', body: {}, token: T })
@@ -261,6 +261,7 @@ async function vueEspace(s) {
     '<div class="card"><h2>Demander un retrait</h2><p class="mu">Minimum 5 000 FCFA. Les commissions sont validées 7 jours après la livraison.</p>' +
     '<form id="rf" novalidate><label for="rm">Montant (FCFA)</label><input id="rm" type="number" inputmode="numeric" min="5000" step="500">' +
     '<label for="rt">Moyen de paiement</label><select id="rt"><option>Mobile Money</option></select>' +
+    '<label for="rn">Numéro Mobile Money à créditer</label><input id="rn" type="tel" inputmode="tel" autocomplete="tel" value="' + esc(m.telephone || '') + '">' +
     '<div id="m" role="alert"></div><button class="bp" id="rb">Demander le retrait</button></form></div>';
   $('#cp').onclick = async e => {
     try { await navigator.clipboard.writeText(lien); e.target.textContent = 'Lien copié'; }
@@ -272,9 +273,11 @@ async function vueEspace(s) {
     const montant = parseInt($('#rm').value, 10);
     if (!montant || montant < 5000) return msg('Le retrait minimum est de 5 000 FCFA.', 'err');
     if (montant > dispo) return msg('Solde insuffisant pour ce retrait.', 'err');
+    const numero = $('#rn').value.trim();
+    if (!numero) return msg('Indiquez le numéro Mobile Money à créditer.', 'err');
     $('#rb').disabled = true;
     try {
-      await api('/rest/v1/retraits', { method: 'POST', token: T, headers: { Prefer: 'return=minimal' }, body: { membre_id: s.uid, montant, methode: $('#rt').value } });
+      await api('/rest/v1/retraits', { method: 'POST', token: T, headers: { Prefer: 'return=minimal' }, body: { membre_id: s.uid, montant, methode: $('#rt').value, numero } });
     } catch (err) { $('#rb').disabled = false; return msg(trad(err), 'err'); }
     await vueEspace(s);
     msg('Demande de retrait envoyée.', 'ok');
