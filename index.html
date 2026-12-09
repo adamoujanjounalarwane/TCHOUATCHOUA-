@@ -60,6 +60,7 @@ html,body{overflow-x:hidden}
 .qte button{min-height:44px;min-width:44px;background:#fff;border:1px solid var(--bd);color:var(--tx);padding:0;font-size:20px}
 .qte span{min-width:20px;text-align:center;font-weight:700}
 #tabs button{padding:0 4px;font-size:13px}
+.lk{background:none;color:var(--v);width:100%;margin-top:8px;text-decoration:underline;font-weight:600}
 </style>
 </head>
 <body>
@@ -165,10 +166,56 @@ function authView(tab) {
     '<main><div class="tabs"><button id="t-in" class="' + (up ? '' : 'on') + '">Connexion</button><button id="t-up" class="' + (up ? 'on' : '') + '">Inscription</button></div>' +
     '<div class="card"><h2>' + (up ? 'Bienvenue chez TCHOUATCHOUA !' : 'Heureux de vous revoir. Prêt à gagner aujourd’hui ?') + '</h2>' +
     '<p class="mu">' + (up ? 'Partagez vos premiers produits et gagnez dès votre première vente. Inscription gratuite, sans frais d’entrée.' : 'Connectez-vous pour suivre vos gains et votre équipe.') + '</p>' +
-    '<form id="f" novalidate>' + champs + '<div id="m" role="alert"></div><button class="bp" id="go">' + (up ? 'Créer mon compte' : 'Se connecter') + '</button></form></div></main>';
+    '<form id="f" novalidate>' + champs + '<div id="m" role="alert"></div><button class="bp" id="go">' + (up ? 'Créer mon compte' : 'Se connecter') + '</button></form>' + (up ? '' : '<button type="button" class="lk" id="fg">Mot de passe oublié ?</button>') + '</div></main>';
   $('#t-in').onclick = () => authView('in');
   $('#t-up').onclick = () => authView('up');
+  if ($('#fg')) $('#fg').onclick = () => resetView();
   $('#f').onsubmit = e => { e.preventDefault(); up ? inscrire() : connecter(); };
+}
+
+/* ---------- Mot de passe oublié ---------- */
+function resetView() {
+  $('#app').innerHTML = enTete() +
+    '<main><div class="card"><h2>Mot de passe oublié</h2><p class="mu">Saisissez l’e-mail de votre compte : nous vous envoyons un lien pour choisir un nouveau mot de passe.</p>' +
+    '<form id="rf2" novalidate><label for="rmail">E-mail</label><input id="rmail" type="email" autocomplete="email">' +
+    '<div id="m" role="alert"></div><button class="bp" id="rgo">Envoyer le lien</button></form>' +
+    '<button type="button" class="lk" id="rback">Retour à la connexion</button></div></main>';
+  $('#rback').onclick = () => authView('in');
+  $('#rf2').onsubmit = async e => {
+    e.preventDefault(); msg('', '');
+    const mail = $('#rmail').value.trim();
+    if (!mail) return msg('Entrez votre adresse e-mail.', 'err');
+    const go = $('#rgo'); go.disabled = true;
+    try {
+      await api('/auth/v1/recover?redirect_to=' + encodeURIComponent(location.origin + location.pathname), { method: 'POST', body: { email: mail } });
+      msg('Si un compte existe avec cette adresse, un lien vient d’être envoyé. Vérifiez votre boîte de réception et vos courriers indésirables.', 'ok');
+    } catch (err) { msg(trad(err), 'err'); }
+    go.disabled = false;
+  };
+}
+function newPwdView(r) {
+  $('#app').innerHTML = enTete() +
+    '<main><div class="card"><h2>Nouveau mot de passe</h2><p class="mu">Choisissez un mot de passe de 6 caractères minimum.</p>' +
+    '<form id="nf" novalidate><label for="np1">Nouveau mot de passe</label><input id="np1" type="password" autocomplete="new-password">' +
+    '<label for="np2">Confirmez le mot de passe</label><input id="np2" type="password" autocomplete="new-password">' +
+    '<div id="m" role="alert"></div><button class="bp" id="ngo">Enregistrer</button></form></div></main>';
+  $('#nf').onsubmit = async e => {
+    e.preventDefault(); msg('', '');
+    const p1 = $('#np1').value, p2 = $('#np2').value;
+    if (p1.length < 6) return msg('Le mot de passe doit contenir au moins 6 caractères.', 'err');
+    if (p1 !== p2) return msg('Les deux mots de passe ne sont pas identiques.', 'err');
+    const go = $('#ngo'); go.disabled = true;
+    try {
+      const u = await api('/auth/v1/user', { method: 'PUT', token: r.token, body: { password: p1 } });
+      saveS({ access_token: r.token, refresh_token: r.refresh, expires_at: Math.floor(Date.now() / 1000) + r.exp, uid: u.id });
+      route();
+    } catch (err) {
+      go.disabled = false;
+      const t = (err && err.message) || '';
+      msg(err && err.status === 401 ? 'Ce lien a expiré. Demandez-en un nouveau avec « Mot de passe oublié ? ».'
+        : /different from the old/i.test(t) ? 'Choisissez un mot de passe différent de l’ancien.' : trad(err), 'err');
+    }
+  };
 }
 
 async function connecter() {
@@ -262,12 +309,33 @@ async function vueEspace(s) {
     '<form id="rf" novalidate><label for="rm">Montant (FCFA)</label><input id="rm" type="number" inputmode="numeric" min="5000" step="500">' +
     '<label for="rt">Moyen de paiement</label><select id="rt"><option>Mobile Money</option></select>' +
     '<label for="rn">Numéro Mobile Money à créditer</label><input id="rn" type="tel" inputmode="tel" autocomplete="tel" value="' + esc(m.telephone || '') + '">' +
-    '<div id="m" role="alert"></div><button class="bp" id="rb">Demander le retrait</button></form></div>';
+    '<div id="m" role="alert"></div><button class="bp" id="rb">Demander le retrait</button></form></div>' +
+    '<div class="card"><h2>Mon mot de passe</h2><p class="mu">Ne le partagez jamais, même avec notre équipe.</p>' +
+    '<form id="pf" novalidate><label for="pw1">Nouveau mot de passe</label><input id="pw1" type="password" autocomplete="new-password">' +
+    '<label for="pw2">Confirmez le mot de passe</label><input id="pw2" type="password" autocomplete="new-password">' +
+    '<div id="m3" role="alert" style="margin-top:12px"></div><button class="bp" id="pb">Changer mon mot de passe</button></form></div>';
   $('#cp').onclick = async e => {
     try { await navigator.clipboard.writeText(lien); e.target.textContent = 'Lien copié'; }
     catch (_) { window.prompt('Copiez ce lien :', lien); }
   };
   $('#wa').onclick = () => window.open('https://wa.me/?text=' + encodeURIComponent('Rejoins-moi sur TCHOUATCHOUA : achetez, partagez, gagnez. ' + lien), '_blank');
+  $('#pf').onsubmit = async e => {
+    e.preventDefault();
+    const m3 = $('#m3'), p1 = $('#pw1').value, p2 = $('#pw2').value;
+    const dire = (t, ty) => { m3.innerHTML = '<div class="msg ' + ty + '">' + esc(t) + '</div>'; };
+    m3.innerHTML = '';
+    if (p1.length < 6) return dire('Le mot de passe doit contenir au moins 6 caractères.', 'err');
+    if (p1 !== p2) return dire('Les deux mots de passe ne sont pas identiques.', 'err');
+    $('#pb').disabled = true;
+    try {
+      await api('/auth/v1/user', { method: 'PUT', token: T, body: { password: p1 } });
+      $('#pw1').value = ''; $('#pw2').value = '';
+      dire('Mot de passe modifié.', 'ok');
+    } catch (err) {
+      dire(/different from the old|same_password/i.test(String(err.message)) ? 'Choisissez un mot de passe différent de l’ancien.' : trad(err), 'err');
+    }
+    $('#pb').disabled = false;
+  };
   $('#rf').onsubmit = async e => {
     e.preventDefault(); msg('', '');
     const montant = parseInt($('#rm').value, 10);
@@ -403,7 +471,17 @@ async function route() {
   if (s) dash(s); else authView(REF ? 'up' : 'in');
 }
 async function init() {
+  const hp = new URLSearchParams(location.hash.replace(/^#/, ''));
+  if (hp.get('access_token') && hp.get('type') === 'recovery') {
+    const r = { token: hp.get('access_token'), refresh: hp.get('refresh_token'), exp: Number(hp.get('expires_in')) || 3600 };
+    history.replaceState(null, '', location.pathname + location.search);
+    return newPwdView(r);
+  }
   authView(REF ? 'up' : 'in');
+  if (hp.get('error_description')) {
+    msg('Ce lien est invalide ou a expiré. Demandez-en un nouveau avec « Mot de passe oublié ? ».', 'err');
+    history.replaceState(null, '', location.pathname + location.search);
+  }
   try { const s = await getSession(); if (s) dash(s); } catch (e) { /* on reste sur l'écran de connexion */ }
 }
 init();

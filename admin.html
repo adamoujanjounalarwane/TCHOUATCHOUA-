@@ -46,6 +46,7 @@ button{min-height:44px;border:0;border-radius:10px;font:700 14px Inter,system-ui
 .s-payee{background:#E3EEF9;color:#0B3A66}
 .s-livree,.s-paye,.s-actif{background:#E3F2EA;color:#0A3528}
 .s-annulee,.s-refuse,.s-inactif{background:#FBE9E7;color:#8A1C10}
+.tabs button{font-size:13px}
 </style>
 </head>
 <body>
@@ -161,12 +162,12 @@ async function ouvrir(s) {
 }
 
 function shell() {
-  const tabs = [['cmd', 'Commandes'], ['prod', 'Produits'], ['ret', 'Retraits']]
+  const tabs = [['cmd', 'Commandes'], ['prod', 'Produits'], ['ret', 'Retraits'], ['mem', 'Membres']]
     .map(t => '<button data-t="' + t[0] + '" class="' + (t[0] === ONGLET ? 'on' : '') + '">' + t[1] + '</button>').join('');
   $('#app').innerHTML = entete('<button class="bl" id="out">Quitter</button>') + '<main><div class="tabs" id="tabs">' + tabs + '</div><div id="vue"></div></main>';
   $('#out').onclick = quitter;
   $('#tabs').onclick = e => { const b = e.target.closest('button[data-t]'); if (!b) return; ONGLET = b.dataset.t; shell(); };
-  if (ONGLET === 'cmd') vueCommandes(); else if (ONGLET === 'prod') vueProduits(); else vueRetraits();
+  if (ONGLET === 'cmd') vueCommandes(); else if (ONGLET === 'prod') vueProduits(); else if (ONGLET === 'mem') vueMembres(); else vueRetraits();
 }
 
 function erreurVue(e) {
@@ -311,6 +312,42 @@ async function vueRetraits() {
     try {
       await api('/rest/v1/rpc/admin_changer_retrait', { method: 'POST', token: T, body: { p_retrait: b.dataset.id, p_statut: b.dataset.s } });
       await vueRetraits(); note('Demande mise à jour.', 'ok');
+    } catch (err) { b.disabled = false; note(trad(err), 'err'); }
+  };
+}
+
+
+/* ---------- Membres ---------- */
+async function vueMembres() {
+  const T = SESS.access_token, v = $('#vue');
+  v.innerHTML = '<div id="m" role="alert"></div><p class="mu">Chargement…</p>';
+  let mb;
+  try {
+    mb = await api('/rest/v1/membres?select=id,nom,code_parrain,telephone,parrain_id,cree_le&order=cree_le.desc&limit=200', { token: T });
+  } catch (e) { return erreurVue(e); }
+  const C = {}; mb.forEach(x => { C[x.id] = x.code_parrain; });
+  const dessiner = filtre => {
+    const f = (filtre || '').trim().toLowerCase();
+    const liste = mb.filter(x => !f || (x.nom + ' ' + x.code_parrain + ' ' + (x.telephone || '')).toLowerCase().includes(f));
+    $('#liste').innerHTML = liste.map(x =>
+      '<div class="card"><div class="row"><b>' + esc(x.nom) + '</b><span class="badge">' + esc(x.code_parrain) + '</span></div>' +
+      '<p class="mu">Téléphone : ' + esc(x.telephone || 'non renseigné') + '<br>Parrain : ' + esc(C[x.parrain_id] || '—') + ' · Inscrit le ' + new Date(x.cree_le).toLocaleDateString('fr-FR') + '</p>' +
+      '<div class="dual"><button class="bd" data-act="mdp" data-code="' + esc(x.code_parrain) + '" data-nom="' + esc(x.nom) + '">Réinitialiser le mot de passe</button></div></div>').join('') ||
+      '<p class="mu">Aucun membre trouvé.</p>';
+  };
+  v.innerHTML = '<div id="m" role="alert"></div><h2 style="margin:0 2px">Membres (' + mb.length + ')</h2>' +
+    '<input id="q" placeholder="Rechercher un nom, un code, un téléphone" aria-label="Rechercher un membre"><div id="liste" style="display:flex;flex-direction:column;gap:14px"></div>';
+  dessiner('');
+  $('#q').oninput = e => dessiner(e.target.value);
+  v.onclick = async e => {
+    const b = e.target.closest('button[data-act="mdp"]'); if (!b) return;
+    const mdp = window.prompt('Mot de passe provisoire pour ' + b.dataset.nom + ' (8 caractères minimum).\nCommuniquez-le au membre par un canal privé : il devra le changer dans son Espace.');
+    if (mdp === null) return;
+    if (mdp.length < 8) return note('Le mot de passe provisoire doit contenir au moins 8 caractères.', 'err');
+    b.disabled = true;
+    try {
+      await api('/rest/v1/rpc/admin_reinitialiser_mdp', { method: 'POST', token: T, body: { p_code: b.dataset.code, p_mdp: mdp } });
+      b.disabled = false; note('Mot de passe provisoire défini pour ' + b.dataset.nom + '. Communiquez-le-lui par un canal privé.', 'ok');
     } catch (err) { b.disabled = false; note(trad(err), 'err'); }
   };
 }
